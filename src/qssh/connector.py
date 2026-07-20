@@ -54,9 +54,19 @@ class SSHConnector:
                 return paramiko_exit
 
         if session.auth_type == "key":
+            native_exit = self._connect_with_system_ssh(session)
+            if native_exit != 127:
+                return native_exit
             return self._connect_with_key_paramiko(session)
         else:
-            return self._connect_with_paramiko(session)
+            paramiko_exit = self._connect_with_paramiko(session)
+            if paramiko_exit == self.PARAMIKO_FALLBACK_EXIT:
+                console_msg = "[qssh] Paramiko connection failed, falling back to system ssh..."
+                print(console_msg)
+                native_exit = self._connect_with_system_ssh(session)
+                if native_exit != 127:
+                    return native_exit
+            return paramiko_exit
 
     def _connect_with_system_ssh(self, session: Session) -> int:
         """Connect using the system ssh client.
