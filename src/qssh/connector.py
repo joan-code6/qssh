@@ -379,22 +379,22 @@ class SSHConnector:
     
     def _unix_interactive_shell(self, channel) -> None:
         """Interactive shell for Unix systems using select.
-        
+
         Args:
             channel: SSH channel
         """
         import tty
         import termios
-        
+
         oldtty = termios.tcgetattr(sys.stdin)
         try:
             tty.setraw(sys.stdin.fileno())
             tty.setcbreak(sys.stdin.fileno())
             channel.settimeout(0.0)
-            
+
             while True:
                 r, w, e = select.select([channel, sys.stdin], [], [])
-                
+
                 if channel in r:
                     try:
                         data = channel.recv(4096)
@@ -404,13 +404,15 @@ class SSHConnector:
                         sys.stdout.flush()
                     except Exception:
                         break
-                
+
                 if sys.stdin in r:
-                    data = sys.stdin.read(1)
+                    # Use os.read() to capture complete escape sequences
+                    # (arrow keys send multi-byte sequences like \x1b[A)
+                    data = os.read(sys.stdin.fileno(), 1024)
                     if len(data) == 0:
                         break
                     channel.send(data)
-                    
+
         finally:
             termios.tcsetattr(sys.stdin, termios.TCSADRAIN, oldtty)
     
