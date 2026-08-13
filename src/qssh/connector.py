@@ -379,22 +379,37 @@ class SSHConnector:
     
     def _unix_interactive_shell(self, channel) -> None:
         """Interactive shell for Unix systems using select.
-        
+
         Args:
             channel: SSH channel
         """
         import tty
         import termios
-        
+        import socket
+
         oldtty = termios.tcgetattr(sys.stdin)
         try:
             tty.setraw(sys.stdin.fileno())
             tty.setcbreak(sys.stdin.fileno())
             channel.settimeout(0.0)
-            
+
+            # Buffer for unsent stdin data (non-blocking send may be partial)
+            pending = b""
+
             while True:
-                r, w, e = select.select([channel, sys.stdin], [], [])
-                
+                # Build select lists: always watch channel for read,
+                # watch stdin only if we have no pending data to send,
+                # watch channel for write if we have pending data
+                read_list = [channel]
+                write_list = []
+
+                if not pending:
+                    read_list.append(sys.stdin)
+                else:
+                    write_list.append(channel)
+
+                r, w, e = select.select(read_list, write_list, [])
+
                 if channel in r:
                     try:
                         data = channel.recv(4096)
@@ -404,13 +419,29 @@ class SSHConnector:
                         sys.stdout.flush()
                     except Exception:
                         break
-                
+
+                if channel in w and pending:
+                    # Try to send pending data
+                    try:
+                        sent = channel.send(pending)
+                        if sent == 0:
+                            # Channel closed
+                            break
+                        pending = pending[sent:]
+                    except socket.timeout:
+                        # Non-blocking timeout, try again next iteration
+                        pass
+                    except Exception:
+                        break
+
                 if sys.stdin in r:
-                    data = sys.stdin.read(1)
+                    # Use os.read() to capture complete escape sequences
+                    # (arrow keys send multi-byte sequences like \x1b[A)
+                    data = os.read(sys.stdin.fileno(), 1024)
                     if len(data) == 0:
                         break
-                    channel.send(data)
-                    
+                    pending = data
+
         finally:
             termios.tcsetattr(sys.stdin, termios.TCSADRAIN, oldtty)
     
