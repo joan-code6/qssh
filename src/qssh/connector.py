@@ -1,13 +1,12 @@
 """SSH connection handler for qssh."""
 
 import os
-import sys
-import signal
-import select
-import subprocess
 import platform
+import select
+import signal
 import socket
-from typing import Optional
+import subprocess
+import sys
 
 import paramiko
 
@@ -135,12 +134,12 @@ class SSHConnector:
             
             # Connect with key
             # If no explicit pkey was loaded, allow Paramiko to look for keys and agent
-            connect_kwargs = dict(
-                hostname=session.host,
-                port=session.port,
-                username=session.username,
-                pkey=pkey,
-            )
+            connect_kwargs = {
+                "hostname": session.host,
+                "port": session.port,
+                "username": session.username,
+                "pkey": pkey,
+            }
 
             if pkey is None:
                 connect_kwargs.update({
@@ -260,9 +259,9 @@ class SSHConnector:
         Args:
             channel: SSH channel
         """
-        import threading
         import ctypes
         import msvcrt
+        import threading
         import time
         from ctypes import wintypes
         
@@ -383,32 +382,28 @@ class SSHConnector:
         Args:
             channel: SSH channel
         """
-        import tty
-        import termios
         import socket
+        import termios
+        import tty
 
         oldtty = termios.tcgetattr(sys.stdin)
         try:
             tty.setraw(sys.stdin.fileno())
             tty.setcbreak(sys.stdin.fileno())
             channel.settimeout(0.0)
+            channel.set_combine_stderr(True)
 
             # Buffer for unsent stdin data (non-blocking send may be partial)
             pending = b""
 
             while True:
-                # Build select lists: always watch channel for read,
-                # watch stdin only if we have no pending data to send,
-                # watch channel for write if we have pending data
+                # paramiko's channel fileno() is a read-only pipe used to
+                # signal readability, so it can never be polled for writing.
+                # Pause stdin reads until the previous chunk has been sent.
                 read_list = [channel]
-                write_list = []
-
                 if not pending:
                     read_list.append(sys.stdin)
-                else:
-                    write_list.append(channel)
-
-                r, w, e = select.select(read_list, write_list, [])
+                r, _, _ = select.select(read_list, [], [], 0.1)
 
                 if channel in r:
                     try:
@@ -417,19 +412,8 @@ class SSHConnector:
                             break
                         sys.stdout.write(data.decode("utf-8", errors="replace"))
                         sys.stdout.flush()
-                    except Exception:
-                        break
-
-                if channel in w and pending:
-                    # Try to send pending data
-                    try:
-                        sent = channel.send(pending)
-                        if sent == 0:
-                            # Channel closed
-                            break
-                        pending = pending[sent:]
                     except socket.timeout:
-                        # Non-blocking timeout, try again next iteration
+                        # No output is ready yet.
                         pass
                     except Exception:
                         break
@@ -441,6 +425,19 @@ class SSHConnector:
                     if len(data) == 0:
                         break
                     pending = data
+
+                if pending:
+                    try:
+                        sent = channel.send(pending)
+                        if sent == 0:
+                            # Channel closed
+                            break
+                        pending = pending[sent:]
+                    except socket.timeout:
+                        # Send window full, retry on the next loop
+                        pass
+                    except Exception:
+                        break
 
         finally:
             termios.tcsetattr(sys.stdin, termios.TCSADRAIN, oldtty)
