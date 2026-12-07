@@ -391,6 +391,7 @@ class SSHConnector:
             tty.setraw(sys.stdin.fileno())
             tty.setcbreak(sys.stdin.fileno())
             channel.settimeout(0.0)
+            channel.set_combine_stderr(True)
 
             # Buffer for unsent stdin data (non-blocking send may be partial)
             pending = b""
@@ -398,8 +399,11 @@ class SSHConnector:
             while True:
                 # paramiko's channel fileno() is a read-only pipe used to
                 # signal readability, so it can never be polled for writing.
-                # Poll both sides for read and retry pending sends on a timeout.
-                r, _, _ = select.select([channel, sys.stdin], [], [], 0.1)
+                # Pause stdin reads until the previous chunk has been sent.
+                read_list = [channel]
+                if not pending:
+                    read_list.append(sys.stdin)
+                r, _, _ = select.select(read_list, [], [], 0.1)
 
                 if channel in r:
                     try:
@@ -409,7 +413,7 @@ class SSHConnector:
                         sys.stdout.write(data.decode("utf-8", errors="replace"))
                         sys.stdout.flush()
                     except socket.timeout:
-                        # Spurious wakeup (e.g. only stderr is buffered)
+                        # No output is ready yet.
                         pass
                     except Exception:
                         break
@@ -420,7 +424,7 @@ class SSHConnector:
                     data = os.read(sys.stdin.fileno(), 1024)
                     if len(data) == 0:
                         break
-                    pending += data
+                    pending = data
 
                 if pending:
                     try:
