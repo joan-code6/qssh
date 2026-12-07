@@ -1,6 +1,6 @@
 """qssh - Quick SSH session manager."""
 
-__version__ = "0.2.10"
+__version__ = "0.2.12"
 __author__ = "bennet"
 
 from .connector import SSHConnector
