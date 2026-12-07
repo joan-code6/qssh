@@ -1,16 +1,16 @@
 """Command-line interface for qssh."""
 
 import sys
+
 import click
 from rich.console import Console
-from rich.table import Table
 from rich.panel import Panel
-from rich.prompt import Prompt, Confirm
+from rich.prompt import Confirm, Prompt
+from rich.table import Table
 
 from . import __version__
-from .session import Session, SessionManager
 from .connector import SSHConnector
-
+from .session import Session, SessionManager
 
 console = Console()
 manager = SessionManager()
@@ -23,11 +23,10 @@ class QSSHGroup(click.Group):
     def parse_args(self, ctx, args):
         # If we have args and the first arg is NOT a known command, 
         # treat it as a session name
-        if args and args[0] not in self.commands:
-            # Check if it looks like a flag
-            if not args[0].startswith('-'):
-                ctx.session_to_connect = args[0]
-                args = args[1:]  # Remove the session name from args
+        if args and args[0] not in self.commands and not args[0].startswith('-'):
+            ctx.session_to_connect = args[0]
+            args = args[1:]  # Remove the session name from args
+                
         return super().parse_args(ctx, args)
     
     def invoke(self, ctx):
@@ -100,10 +99,9 @@ def _list_sessions_simple() -> None:
 @click.argument("name")
 def add_session(name: str):
     """Add a new SSH session."""
-    if manager.exists(name):
-        if not Confirm.ask(f"Session '[bold]{name}[/]' already exists. Overwrite?"):
-            console.print("[yellow]Cancelled.[/]")
-            return
+    if manager.exists(name) and not Confirm.ask(f"Session '[bold]{name}[/]' already exists. Overwrite?"):
+        console.print("[yellow]Cancelled.[/]")
+        return
     
     console.print(Panel(f"[bold blue]Adding session:[/] [green]{name}[/]", expand=False))
     
