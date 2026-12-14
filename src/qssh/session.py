@@ -104,6 +104,19 @@ class SessionManager:
         sessions = self._load_sessions()
         sessions[session.name] = session.to_dict()
         self._save_sessions(sessions)
+
+    def update(self, name: str, session: Session) -> bool:
+        """Update a session, allowing its name to change."""
+        sessions = self._load_sessions()
+        if name not in sessions:
+            return False
+        if session.name != name:
+            if session.name in sessions:
+                raise ValueError(f"Session '{session.name}' already exists")
+            del sessions[name]
+        sessions[session.name] = session.to_dict()
+        self._save_sessions(sessions)
+        return True
     
     def get(self, name: str) -> Optional[Session]:
         """Get a session by name.

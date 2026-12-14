@@ -39,7 +39,11 @@ class QSSHGroup(click.Group):
         return super().invoke(ctx)
 
 
-@click.group(cls=QSSHGroup, invoke_without_command=True)
+@click.group(
+    cls=QSSHGroup,
+    invoke_without_command=True,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
 @click.option("--version", "-v", is_flag=True, help="Show version")
 @click.pass_context
 def main(ctx, version: bool):
@@ -175,7 +179,7 @@ def list_sessions():
     table.add_column("Auth", style="magenta")
     
     for session in sessions:
-        auth_display = "🔑 key" if session.auth_type == "key" else "🔒 pass"
+        auth_display = "key" if session.auth_type == "key" else "pass"
         table.add_row(
             session.name,
             session.host,
@@ -195,7 +199,7 @@ def remove_session(name: str):
         console.print(f"[red]Session '[bold]{name}[/bold]' not found.[/]")
         sys.exit(1)
     
-    if Confirm.ask(f"Remove session '[bold]{name}[/]'?"):
+    if Confirm.ask(f"Remove session '[bold]{name}[/]'?", default=False):
         manager.remove(name)
         console.print(f"[green]✓[/] Session '[bold]{name}[/]' removed.")
     else:
@@ -216,6 +220,12 @@ def edit_session(name: str):
     console.print("[dim]Press Enter to keep current value.[/]\n")
     
     # Gather updated info
+    new_name = Prompt.ask("[bold]Name[/]", default=session.name)
+    if new_name.startswith("-") or new_name in main.commands:
+        console.print(f"[red]Invalid session name '[bold]{new_name}[/bold]'. Choose a name that isn't a command and doesn't start with '-'.[/]")
+        console.print(f"[dim]Use 'qssh edit {name}' to try again.[/]")
+        sys.exit(1)
+
     host = Prompt.ask("[bold]Host[/]", default=session.host)
     username = Prompt.ask("[bold]Username[/]", default=session.username)
     port = Prompt.ask("[bold]Port[/]", default=str(session.port))
@@ -257,7 +267,7 @@ def edit_session(name: str):
     
     # Update session
     updated = Session(
-        name=name,
+        name=new_name,
         host=host,
         username=username,
         port=port,
@@ -267,8 +277,14 @@ def edit_session(name: str):
         key_passphrase=key_passphrase,
     )
     
-    manager.add(updated)
-    console.print(f"\n[green]✓[/] Session '[bold]{name}[/]' updated!")
+    try:
+        if not manager.update(name, updated):
+            console.print(f"[red]Session '[bold]{name}[/bold]' no longer exists.[/]")
+            sys.exit(1)
+    except ValueError as error:
+        console.print(f"[red]{error}[/]")
+        sys.exit(1)
+    console.print(f"\n[green]✓[/] Session '[bold]{new_name}[/]' updated!")
 
 
 @main.command("show")

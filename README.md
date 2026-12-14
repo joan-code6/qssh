@@ -40,7 +40,7 @@ That's it! You're connected.
 | `qssh add <name>` | Add a new session |
 | `qssh list` | List all saved sessions |
 | `qssh remove <name>` | Remove a session |
-| `qssh edit <name>` | Edit an existing session |
+| `qssh edit <name>` | Edit or rename an existing session |
 | `qssh show <name>` | Show session details |
 | `qssh config` | Show config file location |
 
